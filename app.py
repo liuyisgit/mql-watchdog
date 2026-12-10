@@ -23,11 +23,18 @@ from mqlwatch import audit, engine, llm, metrics
 from mqlwatch import config as cfg
 from mqlwatch.data import load_folder, load_zip
 
-st.set_page_config(page_title="MQL Watchdog", layout="wide")
+st.set_page_config(page_title="MQL Watchdog", page_icon=":material/radar:", layout="wide")
+APP_DIR = Path(__file__).resolve().parent
+st.html(APP_DIR / "assets" / "brand.css")  # the TRM look; colors and fonts are in .streamlit/config.toml
+
+# The sidebar's name and tagline. assets/brand.css draws the radar mark beside them.
+BRAND = ('<div class="mw-brand"><div><div class="mw-name">MQL Watchdog</div>'
+         '<div class="mw-tag">Follows every lead from form fill to seller contact.</div></div></div>')
 
 STATE_COLORS = {"blocked": "red", "missed": "orange", "at risk": "orange", "waiting": "blue",
                 "contacted late": "gray", "worked": "green", "duplicate": "gray"}
 MODE_LABELS = {"auto": "Fixed automatically", "approval": "Needs a yes", "escalate": "Sent to a person"}
+BLUE, GREY, GUIDE = "#1F64F6", "#8F8984", "#B5B0AB"  # chart colors: the series that matters, context, marker lines
 FIRST_DAY, LAST_DAY = date(2026, 4, 1), engine.PULL_DATE
 
 
@@ -76,8 +83,7 @@ def folder_key(folder: str) -> str:
 
 # --- Sidebar: data, replay time, AI -------------------------------------------------------------
 
-st.sidebar.title("MQL Watchdog")
-st.sidebar.caption("Follows every lead from form fill to seller contact.")
+st.sidebar.html(BRAND)
 
 st.sidebar.subheader("Data package")
 source = st.sidebar.radio("Load from", ["Folder", "Zip file"], horizontal=True, label_visibility="collapsed")
@@ -137,6 +143,7 @@ incidents = engine.incidents_as_of(result, AT, expected)
 queue = engine.queue_as_of(result, AT, days=14)
 actions = result.actions[result.actions["at"] <= AT]
 
+st.html('<div class="mw-eyebrow">Replay <span class="mw-pill">Dry run</span></div>')
 st.title("MQL handoff watchdog")
 st.caption(f"As of {fmt(AT, False)}, 23:59 UTC. Replaying the data package as if the agent had been running.")
 
@@ -151,13 +158,14 @@ reported = due["report_worked"].mean() * 100 if len(due) else 0
 
 k1, k2, k3, k4 = st.columns(4)
 k1.metric("Open incidents", len(open_inc), f"{len(new_week)} new this week" if len(new_week) else None,
-          delta_color="inverse", border=True)
-k2.metric("Leads blocked, last 14 days", len(blocked), border=True,
+          delta_color="inverse", border=True, height="stretch")
+k2.metric("Leads blocked, last 14 days", len(blocked), border=True, height="stretch",
           help="Stuck before reaching a seller: no MQL, no owner, wrong owner or no alert.")
-k3.metric("High-intent leads needing action", len(urgent), border=True,
+k3.metric("High-intent leads needing action", len(urgent), border=True, height="stretch",
           help="Demo, contact and partner requests from the last 14 days that are blocked, at risk or missed.")
 k4.metric("Worked in time, last 4 weeks", f"{real:.0f}%", f"report says {reported:.0f}%", delta_color="off",
-          delta_arrow="off", border=True, help="Seller call, email or meeting inside the window. The weekly report counts status changes.")
+          delta_arrow="off", border=True, height="stretch",
+          help="Seller call, email or meeting inside the window. The weekly report counts status changes.")
 
 tab_inc, tab_queue, tab_replay, tab_metrics, tab_audit, tab_rules = st.tabs(
     ["Incidents", "Lead queue", "Replay", "Metrics", "Audit log", "Rules"])
@@ -193,7 +201,7 @@ with tab_inc:
                                 f"owner: **{inc['owner_team']}**  ·  severity: {inc['severity']}")
                     facts = pd.DataFrame([(k, plain(v)) for k, v in inc["evidence"].items()],
                                          columns=["What the agent saw", "Value"])
-                    st.dataframe(facts, hide_index=True, width="stretch")
+                    st.table(facts, hide_index=True)  # a static table wraps long evidence instead of cutting it off
                     st.markdown(f"**Fix:** {inc['fix']}")
                     members = set(t for t, when in zip(inc["members"], inc["member_times"]) if when <= AT)
                     checks = engine.DEFINING_CHECKS.get(inc["kind"], set())
@@ -222,7 +230,7 @@ with tab_inc:
                                           key=f"choice-{inc['incident_id']}")
                         reason = st.text_input("Why", key=f"reason-{inc['incident_id']}",
                                                placeholder="Required when you overrule")
-                        if st.form_submit_button("Save decision"):
+                        if st.form_submit_button("Save decision", type="primary"):
                             if choice != audit.AGREE and not reason.strip():
                                 st.warning("Add a reason when you overrule.")
                             else:
@@ -277,7 +285,8 @@ with tab_queue:
         a, b = st.columns([2, 3], gap="large")
         with a:
             st.markdown(f"#### {person(lead)}")
-            st.write(f"{lead.get('title') or 'No title'} at {company(lead)}")
+            title = lead.get("title")  # form fills from people not in the CRM have no title (NaN, which is truthy)
+            st.write(f"{title if isinstance(title, str) and title.strip() else 'No title'} at {company(lead)}")
             facts = {
                 "Segment": lead.get("segment"),
                 "Fit": lead.get("fit_tier") if isinstance(lead.get("fit_tier"), str) else "not scored",
@@ -332,7 +341,7 @@ with tab_queue:
                 with st.form(key=f"approve-{f['finding_id']}", border=False):
                     choice = st.radio("Your call", [audit.APPROVE, audit.REJECT], horizontal=True)
                     reason = st.text_input("Why", placeholder="Required when you overrule")
-                    if st.form_submit_button("Save"):
+                    if st.form_submit_button("Save", type="primary"):
                         if choice == audit.REJECT and not reason.strip():
                             st.warning("Add a reason when you overrule.")
                         else:
@@ -395,12 +404,12 @@ with tab_metrics:
         y=alt.Y("pct:Q", title="% of form leads", scale=alt.Scale(domain=[0, 100])),
         color=alt.Color("series:N", title=None,
                         scale=alt.Scale(domain=["Reached an active AD", "Worked, of those reached"],
-                                        range=["#2563eb", "#9ca3af"]),
+                                        range=[BLUE, GREY]),
                         legend=alt.Legend(orient="bottom", labelLimit=300)),
         tooltip=["series:N", alt.Tooltip("month:T", format="%B"), alt.Tooltip("pct:Q", format=".0f")],
     )
     lines = base.mark_line(point=True, strokeWidth=2.5)
-    rule = alt.Chart(rules_df).mark_rule(strokeDash=[4, 4], color="#9ca3af").encode(
+    rule = alt.Chart(rules_df).mark_rule(strokeDash=[4, 4], color=GUIDE).encode(
         x="when:T", tooltip=["label:N", alt.Tooltip("when:T", format="%b %d")])
     st.altair_chart((lines + rule).properties(height=320), width="stretch")
     st.caption("Dashed lines mark when the agent opens each incident. "
@@ -418,10 +427,10 @@ with tab_metrics:
         y=alt.Y("pct:Q", title="% of MQLs worked in the window"),
         color=alt.Color("series:N", title=None,
                         scale=alt.Scale(domain=["Weekly report (status changes)", "Real (seller contact)"],
-                                        range=["#9ca3af", "#2563eb"]),
+                                        range=[GREY, BLUE]),
                         legend=alt.Legend(orient="bottom", labelLimit=300)),
         tooltip=["series:N", alt.Tooltip("week_start:T", format="%b %d"), alt.Tooltip("pct:Q", format=".1f")])
-    st.altair_chart(chart.properties(height=300), width="stretch")
+    st.altair_chart(chart.properties(height=340), width="stretch")
 
     c1, c2 = st.columns(2, gap="large")
     with c1:

@@ -10,8 +10,46 @@ toolbarMode = "minimal"
 [browser]
 gatherUsageStats = false
 
+# The TRM look, taken from trmlabs.com: navy #00124D, charcoal #30302F, warm white #F7F5F4,
+# blue #1F64F6 (#0063E4 for links) and cyan #12A4C4 on navy. TRM Sans isn't public, so Geist
+# and Geist Mono stand in for it. assets/brand.css adds what the theme can't set.
 [theme]
 base = "light"
-primaryColor = "#2563eb"
-textColor = "#111827"
-secondaryBackgroundColor = "#f5f6f8"
+primaryColor = "#1F64F6"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F7F5F4"
+textColor = "#30302F"
+linkColor = "#0063E4"
+linkUnderline = false
+font = "Geist:https://fonts.googleapis.com/css2?family=Geist:wght@300..700&display=swap"
+headingFont = "Geist:https://fonts.googleapis.com/css2?family=Geist:wght@300..700&display=swap"
+codeFont = "Geist Mono:https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400..600&display=swap"
+codeTextColor = "#00124D"
+codeBackgroundColor = "#F2EFEC"
+headingFontSizes = ["2.125rem", "1.5rem", "1.25rem", "1.0625rem", "1rem", "0.875rem"]
+headingFontWeights = [500, 500, 600, 600, 600, 600]
+metricValueFontSize = "2.25rem"
+metricValueFontWeight = 300
+baseRadius = "0.375rem"
+buttonRadius = "0.25rem"
+borderColor = "#E4E0DC"
+dataframeBorderColor = "#E4E0DC"
+dataframeHeaderBackgroundColor = "#F7F5F4"
+dataframeHeaderTextColor = "#00124D"
+showWidgetBorder = true
+showSidebarBorder = false
+chartCategoricalColors = ["#1F64F6", "#8F8984", "#00124D", "#12A4C4", "#C4BAB5", "#4A557D"]
+# Badges and info boxes: TRM blue, and a warm grey to match. Red, orange and green keep their meaning.
+blueColor = "#1F64F6"
+grayColor = "#6E6C68"
+
+# The sidebar is TRM navy, with cyan for the active controls.
+[theme.sidebar]
+backgroundColor = "#00124D"
+secondaryBackgroundColor = "#0B1F5C"
+textColor = "#F7F5F4"
+primaryColor = "#12A4C4"
+borderColor = "#25387A"
+linkColor = "#7FD3E6"
+codeTextColor = "#BFEAF4"
+codeBackgroundColor = "#0B1F5C"
