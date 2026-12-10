@@ -65,7 +65,7 @@ def person(row) -> str:
 def empty_state(title: str, hint: str) -> None:
     """A plain message where a table or list would be, saying why it's empty and what to try."""
     st.markdown(f'<div class="mw-empty"><p class="mw-empty-title">{title}</p><p>{hint}</p></div>',
-                   unsafe_allow_html=True)
+                unsafe_allow_html=True)
 
 
 def company(row) -> str:
