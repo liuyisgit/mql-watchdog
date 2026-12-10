@@ -242,6 +242,46 @@ def test_jump_to_dates_are_the_pull_date_and_each_incident_opening():
     }
 
 
+def _utc(text: str) -> pd.Timestamp:
+    return pd.Timestamp(text, tz="UTC")
+
+
+def test_severity_is_the_worst_the_agent_had_seen_by_the_replay_date():
+    """On Jul 9 the unassigned incident said high, the severity of leads that only came later."""
+    leads = pd.DataFrame({"lead_id": ["L1", "L2"], "first_name": "Ana", "last_name": "Ruiz", "account_name": "Acme",
+                          "form_type": "demo_request", "account_owner": "AE-1"})
+    findings = pd.DataFrame({"lead_id": ["L1", "L2"], "incident_key": "customers_to_ads", "severity": ["medium", "high"],
+                             "detect_at": [_utc("2026-07-01 10:00"), _utc("2026-07-20 10:00")]})
+    incidents = pd.DataFrame([{
+        "incident_id": "INC-customers_to_ads", "key": "customers_to_ads", "kind": "customers_to_ads",
+        "title": "Existing customers routed to ADs", "opened_at": _utc("2026-07-01 10:00"), "closed_at": None,
+        "severity": "high", "members": ("L1", "L2"), "member_times": tuple(findings["detect_at"]),
+    }])
+    result = SimpleNamespace(incidents=incidents, findings=findings, leads=leads, pkg=None)
+    assert engine.incidents_as_of(result, JUL_9)["severity"].tolist() == ["medium"]
+    assert engine.incidents_as_of(result, OCT_8)["severity"].tolist() == ["high"]
+
+
+def test_evidence_shows_no_leaving_date_or_status_change_from_after_the_replay_date():
+    """The data package never reaches these two, so made-up leads check them."""
+    lead_ix = pd.DataFrame({
+        "lead_id": ["L1", "L2"], "first_name": "Ana", "last_name": "Ruiz", "account_name": "Acme",
+        "form_type": "newsletter", "assigned_to": "AD-1", "territory_moved_on": pd.NaT,
+        "status_moved_by": ["ad", "ae"], "status_moved_at": [_utc("2026-09-02"), _utc("2026-09-20")],
+    }).set_index("lead_id")
+    pkg = {"team": pd.DataFrame({"user_id": ["AD-1"], "name": ["Lena Ortiz"], "end_date": [_utc("2026-09-15")]})}
+    times = [_utc("2026-09-01 08:00"), _utc("2026-09-01 09:00")]
+    sep_10 = engine.end_of_day(date(2026, 9, 10))
+
+    def seen(kind, key, at):
+        return engine.incident_evidence(kind, key, ["L1", "L2"], times, pkg, lead_ix, at)
+
+    assert seen("routing_stale", "routing_stale", sep_10)["routed to"] == {"Lena Ortiz (AD-1)": "2 leads"}
+    assert seen("routing_stale", "routing_stale", OCT_8)["routed to"] == {"Lena Ortiz (AD-1)": "2 leads, left 2026-09-15"}
+    assert seen("ignored", "ignored:newsletter:0", sep_10)["status changes by sellers"] == 1
+    assert seen("ignored", "ignored:newsletter:0", OCT_8)["status changes by sellers"] == 2
+
+
 def test_connection_check_tries_the_structured_call(tmp_path, monkeypatch):
     _isolate_llm_state(tmp_path, monkeypatch)
     calls = []
@@ -358,6 +398,75 @@ def test_replay_only_grows(run):
     late = engine.incidents_as_of(r, pd.Timestamp("2026-09-30", tz="UTC"))
     assert set(early["incident_id"]) <= set(late["incident_id"])
     assert "INC-channel-mql-emea" not in set(early["incident_id"])
+
+
+@needs_data
+def test_unassigned_severity_is_what_the_agent_had_seen(run):
+    """Its leads up to Jul 16 were all medium. High ones came later."""
+    _, r = run
+
+    def severity(at):
+        return engine.incidents_as_of(r, at).set_index("incident_id").at["INC-unassigned", "severity"]
+
+    assert severity(JUL_9) == "medium" and severity(OCT_8) == "high"
+
+
+APP = Path(__file__).resolve().parent.parent / "app.py"
+
+
+def _offline_app(tmp_path, monkeypatch):
+    """Opens app.py with Streamlit's AppTest, every tab, with no way to reach the API or touch .watchdog/."""
+    import dotenv
+    from streamlit.testing.v1 import AppTest
+
+    from mqlwatch import audit
+
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *args, **kwargs: False)   # the key in .env never loads
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("WATCHDOG_DATA", str(DATA))
+    _isolate_llm_state(tmp_path, monkeypatch)
+    monkeypatch.setattr(audit, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(audit, "DECISIONS", tmp_path / "decisions.csv")
+
+    def no_client():
+        raise AssertionError("the app tried to call the API")
+
+    monkeypatch.setattr(llm, "_client", no_client)
+
+    def open_on(day: date):
+        app = AppTest.from_file(str(APP), default_timeout=300)
+        app.query_params["as_of"] = day.isoformat()   # like opening the page at ?as_of=2026-04-06
+        return app.run()
+
+    return open_on
+
+
+@needs_data
+def test_app_opens_on_every_jump_to_date_without_errors(run, tmp_path, monkeypatch):
+    """The whole page on each Jump to date, every tab, with no API calls. Apr 1 to Apr 9 used to crash."""
+    open_on = _offline_app(tmp_path, monkeypatch)
+    failures = {}
+    for day in sorted(set(engine.jump_moments(run[1]).values())):
+        app = open_on(day)
+        problems = [str(e.value) for e in app.exception]
+        if not any(c.value.startswith(f"As of {day:%b} {day.day}, 23:59 UTC") for c in app.caption):
+            problems.append("the page doesn't show this date")
+        if problems:
+            failures[str(day)] = problems
+    assert not failures, failures
+    assert llm.read_call_log().empty   # not even an attempt
+
+
+@needs_data
+def test_replay_and_rules_tabs_stop_at_the_replay_date(tmp_path, monkeypatch):
+    """By Apr 6 one incident was open, with 1 lead, and 33 form fills had come in."""
+    tabs = {tab.label: tab for tab in _offline_app(tmp_path, monkeypatch)(date(2026, 4, 6)).tabs}
+    caught = tabs["Replay"].dataframe[0].value
+    assert caught["Incident"].tolist() == ["Existing customers routed to ADs; their AEs aren't told"]
+    assert caught["Leads so far"].tolist() == [1]
+    forms = tabs["Rules"].dataframe[0].value
+    assert forms["Fills"].sum() == 33
+    assert not set(forms["Form ID"]) & {"frm_contact_v2", "frm_demo_v2", "frm_gated_beacon_brief"}
 
 
 def test_overrules_are_logged_and_expected_incidents_stop_counting(tmp_path, monkeypatch):

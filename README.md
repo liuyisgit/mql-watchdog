@@ -121,6 +121,7 @@ The unit tests need no data. The package tests pin the numbers from the analysis
 - the monthly reach numbers
 
 One test checks the agent never routes a lead to someone after their end date. It caught a real bug.
+Another opens the app on every Jump to date with Streamlit's AppTest, with no API calls, and fails on any exception.
 
 ## Running it for real
 
