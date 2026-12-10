@@ -19,6 +19,7 @@ exactly what the agent would have known and done at that moment.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date, datetime, time
 
 import pandas as pd
 from pandas.tseries.offsets import BDay
@@ -573,14 +574,19 @@ def _info(key: str) -> dict:
     return INCIDENTS.get(base, {"title": key, "owner": "Marketing ops", "fix": ""})
 
 
+def _queue_rate(times: list, at: pd.Timestamp) -> tuple[int, float]:
+    """Leads in the 7 days up to `at`, and the weekly average over the 8 weeks before that."""
+    week = pd.Timedelta(days=7)
+    recent = sum(1 for x in times if at - week < x <= at)
+    before = sum(1 for x in times if at - 9 * week < x <= at - week) / 8
+    return recent, before
+
+
 def _spike_time(times: list) -> pd.Timestamp | None:
     """First moment the unassigned queue is clearly above its normal level."""
     times = sorted(times)
-    week, base = pd.Timedelta(days=7), pd.Timedelta(days=63)
     for i, t in enumerate(times):
-        seen = times[: i + 1]
-        recent = sum(1 for x in seen if x > t - week)
-        before = sum(1 for x in seen if t - base < x <= t - week) / 8
+        recent, before = _queue_rate(times[: i + 1], t)
         if recent >= cfg.UNASSIGNED_SPIKE_MIN and recent >= cfg.UNASSIGNED_SPIKE_RATIO * before:
             return t
     return None
@@ -605,11 +611,16 @@ def _ignored_runs(leads: pd.DataFrame) -> list[dict]:
     return runs
 
 
-def incident_evidence(kind: str, key: str, lead_ids, times, pkg: Package, lead_ix: pd.DataFrame) -> dict:
-    """What the agent can see about an incident, using only the leads given (so a replay never sees the future)."""
+def incident_evidence(kind: str, key: str, lead_ids, times, pkg: Package, lead_ix: pd.DataFrame,
+                      at: pd.Timestamp | None = None) -> dict:
+    """What the agent can see about an incident, using only the leads given (so a replay never sees the future).
+
+    `at` is the replay moment. Without one, it's the latest lead given.
+    """
     lead_ids, times = list(lead_ids), list(times)
     if not lead_ids:
         return {"leads affected": 0}
+    at = max(times) if at is None else at
     members = lead_ix.loc[lead_ids]
     first = members.iloc[0]
     person = " ".join(str(v) for v in (first.get("first_name"), first.get("last_name")) if isinstance(v, str))
@@ -618,10 +629,13 @@ def incident_evidence(kind: str, key: str, lead_ids, times, pkg: Package, lead_i
         "leads affected": len(lead_ids),
         "first lead": (f"{lead_ids[0]}: {person or 'unknown person'} at {where}, "
                        f"{cfg.FORM_TYPE_LABELS.get(first['form_type'], first['form_type']).lower()}"),
-        "first seen": stamp(min(times)), "last seen": stamp(max(times)),
+        "first affected lead": stamp(min(times)), "latest affected lead": stamp(max(times)),
     }
     if kind == "unassigned":
+        recent, weekly = _queue_rate(times, at)  # the same windows the spike rule uses
         evidence.update({
+            f"leads in the 7 days to {at:%Y-%m-%d}": recent,
+            "weekly average in the 8 weeks before": round(weekly, 1),
             "account has no region": int((members["account_id"].notna() & members["region"].isna()).sum()),
             "no account, contact gave a country": int((members["account_id"].isna() & members["country"].notna()).sum()),
             "no account and no country": int((members["account_id"].isna() & members["country"].isna()).sum()),
@@ -769,6 +783,26 @@ def run(pkg: Package) -> Result:
     return Result(leads, findings, incidents, actions, people, pkg)
 
 
+# The data package was pulled on Oct 8, so the replay ends there.
+PULL_DATE = date(2026, 10, 8)
+
+
+def end_of_day(d: date) -> pd.Timestamp:
+    """The replay moment for a day: 23:59:59 UTC, so everything that happened that day counts."""
+    return pd.Timestamp(datetime.combine(d, time(23, 59, 59)), tz="UTC")
+
+
+def jump_moments(result: Result, pull_date: date = PULL_DATE) -> dict[str, date]:
+    """The sidebar's Jump to list: the pull date, then the day each incident opened.
+
+    run_agent.py --warm-cache asks Claude about every incident on each of these days.
+    """
+    moments = {f"Pull date ({day(pd.Timestamp(pull_date))})": pull_date}
+    for row in result.incidents.itertuples(index=False):
+        moments[f"{day(row.opened_at)}: {row.title}"] = row.opened_at.date()
+    return moments
+
+
 def incidents_as_of(result: Result, at: pd.Timestamp, suppressed: set | None = None) -> pd.DataFrame:
     """Incidents the agent would have opened by `at`, with counts as of then."""
     inc = result.incidents
@@ -782,7 +816,7 @@ def incidents_as_of(result: Result, at: pd.Timestamp, suppressed: set | None = N
     for row in inc.itertuples(index=False):
         pairs = [(m, t) for m, t in zip(row.members, row.member_times) if t <= at]
         evidence.append(incident_evidence(row.kind, row.key, [m for m, _ in pairs], [t for _, t in pairs],
-                                          result.pkg, lead_ix))
+                                          result.pkg, lead_ix, at))
     inc["evidence"] = evidence
     inc["status"] = ["closed" if pd.notna(c) and c <= at else "open" for c in inc["closed_at"]]
     if suppressed:
