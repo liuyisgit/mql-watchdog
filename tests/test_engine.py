@@ -23,6 +23,7 @@ from mqlwatch.data import load_folder, load_zip
 DATA = Path(__file__).resolve().parent.parent / "data"
 HAS_DATA = (DATA / "mql_events.csv").exists()
 needs_data = pytest.mark.skipif(not HAS_DATA, reason="put the data package CSVs in data/ to run these")
+APR_6, JUL_9, AUG_5, OCT_8 = (engine.end_of_day(date(2026, m, d)) for m, d in [(4, 6), (7, 9), (8, 5), (10, 8)])
 
 
 # --- No data needed ----------------------------------------------------------------------
@@ -55,10 +56,24 @@ def test_rules_explanation_prefers_a_recent_matching_entry():
         "change": ["Paid social budget moved", "Website migrated to the new CMS; forms rebuilt", "Launch"],
     })
     incident = {"kind": "new_forms", "opened_at": pd.Timestamp("2026-08-05 12:41", tz="UTC")}
-    answer = llm.rules_explanation(incident, changelog)
+    answer = llm.rules_explanation(incident, changelog, AUG_5)
     assert answer["changelog_date"] == "2026-08-04"
-    nothing = llm.rules_explanation({"kind": "ignored", "opened_at": pd.Timestamp("2026-07-27", tz="UTC")}, changelog)
+    nothing = llm.rules_explanation({"kind": "ignored", "opened_at": pd.Timestamp("2026-07-27", tz="UTC")},
+                                    changelog, AUG_5)
     assert nothing["changelog_date"] == "none"
+
+
+def test_rules_answer_only_reads_the_changelog_up_to_the_replay_date():
+    """The changelog starts on Apr 14. On Apr 6 it has no entries yet; by Oct 8 it starts after the incident."""
+    dates = ["2026-04-14", "2026-05-19", "2026-08-04"]
+    changelog = pd.DataFrame({"date": pd.to_datetime(dates).tz_localize("UTC"), "owner": ["ops"] * len(dates),
+                              "change": ["Moved newsletter sends", "Imported a badge-scan list", "Forms rebuilt"]})
+    incident = {"kind": "customers_to_ads", "opened_at": pd.Timestamp("2026-04-06 09:12", tz="UTC")}
+    on_apr_6 = llm.rules_explanation(incident, changelog, APR_6)
+    on_oct_8 = llm.rules_explanation(incident, changelog, OCT_8)
+    assert on_apr_6["likely_cause"].startswith("No changelog entry explains it")
+    assert "before the changelog starts" in on_oct_8["likely_cause"]
+    assert on_apr_6["changelog_date"] == on_oct_8["changelog_date"] == "none"
 
 
 def test_ai_failure_falls_back_to_rules(tmp_path, monkeypatch):
@@ -87,7 +102,6 @@ def _isolate_llm_state(tmp_path, monkeypatch):
 
 ANSWER = {"likely_cause": "Forms rebuilt", "changelog_date": "2026-08-04", "confidence": "high",
           "reasoning": "New IDs", "check_next": "Compare IDs"}
-JUL_9, AUG_5, OCT_8 = (engine.end_of_day(date(2026, m, d)) for m, d in [(7, 9), (8, 5), (10, 8)])
 
 
 def test_ai_call_uses_settings_current_models_accept(tmp_path, monkeypatch):

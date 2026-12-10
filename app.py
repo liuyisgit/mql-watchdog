@@ -173,7 +173,7 @@ def explanation_for(inc: dict) -> tuple[dict, bool]:
     """
     changelog = pkg["marketing_ops_changelog"]
     stored = llm.cached_explanation(inc, changelog, AT)
-    return (stored, True) if stored else (llm.rules_explanation(inc, changelog), False)
+    return (stored, True) if stored else (llm.rules_explanation(inc, changelog, AT), False)
 
 
 with tab_inc:

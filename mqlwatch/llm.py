@@ -213,20 +213,30 @@ def changelog_lines(changelog: pd.DataFrame) -> str:
     return "\n".join(f"{r.date:%Y-%m-%d} | {r.owner} | {r.change}" for r in changelog.itertuples(index=False))
 
 
+def _moment(as_of) -> pd.Timestamp:
+    """The replay moment as a UTC timestamp. A date on its own counts as midnight UTC."""
+    ts = pd.Timestamp(as_of)
+    return ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
+
+
 def changelog_as_of(changelog: pd.DataFrame, as_of) -> pd.DataFrame:
     """Entries dated on or before the replay day, so a replay can't cite a change that hadn't happened yet."""
-    ts = pd.Timestamp(as_of)
-    day = (ts.tz_convert("UTC") if ts.tzinfo is not None else ts).date()
+    day = _moment(as_of).date()
     return changelog[pd.to_datetime(changelog["date"], utc=True).dt.date <= day]
 
 
-def rules_explanation(incident: dict, changelog: pd.DataFrame) -> dict:
-    """No-AI answer: the closest changelog entry before the incident that mentions a related word."""
+def rules_explanation(incident: dict, changelog: pd.DataFrame, as_of) -> dict:
+    """No-AI answer: the closest changelog entry before the incident that mentions a related word.
+
+    Like Claude, it only reads what the agent could see at the replay moment `as_of`: entries dated on or
+    before that day, in a window that ends a day after the incident opened or at `as_of`, whichever is first.
+    """
     kind = incident["kind"]
     opened = incident["opened_at"]
     words = KEYWORDS.get(kind, [])
-    window = changelog[(changelog["date"] >= opened - pd.Timedelta(days=21))
-                       & (changelog["date"] <= opened + pd.Timedelta(days=1))]
+    changelog = changelog_as_of(changelog, as_of)
+    end = min(opened + pd.Timedelta(days=1), _moment(as_of))
+    window = changelog[(changelog["date"] >= opened - pd.Timedelta(days=21)) & (changelog["date"] <= end)]
     best, best_score = None, 0
     for row in window.sort_values("date").itertuples(index=False):
         text = str(row.change).lower()
@@ -287,7 +297,7 @@ def cached_explanation(incident: dict, changelog: pd.DataFrame, as_of) -> dict |
 
 def explain_incident(incident: dict, changelog: pd.DataFrame, as_of, use_ai: bool = True, client=None) -> dict:
     """Likely cause of an incident on the replay date `as_of`. Claude if available, otherwise the rules answer."""
-    fallback = rules_explanation(incident, changelog)
+    fallback = rules_explanation(incident, changelog, as_of)
     if not use_ai or not (available() or client):
         return fallback
     prompt = explain_prompt(incident, changelog, as_of)
