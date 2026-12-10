@@ -629,8 +629,14 @@ def incident_evidence(kind: str, key: str, lead_ids, times, pkg: Package, lead_i
         "leads affected": len(lead_ids),
         "first lead": (f"{lead_ids[0]}: {person or 'unknown person'} at {where}, "
                        f"{cfg.FORM_TYPE_LABELS.get(first['form_type'], first['form_type']).lower()}"),
-        "first affected lead": stamp(min(times)), "latest affected lead": stamp(max(times)),
     }
+    if kind == "ignored":
+        # An ignored run's times are response deadlines, not arrivals. Claude read the first deadline as the day
+        # the first unworked lead came in, so name the deadlines as such and give the arrival too.
+        evidence.update({"first unworked lead came in": stamp(members["created_at"].min()),
+                         "first missed deadline": stamp(min(times)), "latest missed deadline": stamp(max(times))})
+    else:
+        evidence.update({"first affected lead": stamp(min(times)), "latest affected lead": stamp(max(times))})
     if kind == "unassigned":
         recent, weekly = _queue_rate(times, at)  # the same windows the spike rule uses
         evidence.update({
