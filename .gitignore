@@ -1,0 +1,14 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets and local state (decisions, AI cache and call log)
+.env
+.watchdog/
+
+# The case data stays out of the repo. Put the CSVs in data/ locally.
+data/*
+!data/.gitkeep

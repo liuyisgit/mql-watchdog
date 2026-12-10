@@ -1,0 +1,17 @@
+[server]
+# Skips Streamlit's first-run email prompt. Open http://localhost:8501 yourself.
+headless = true
+# Only this computer can open the app. The Procfile overrides this on Railway.
+address = "localhost"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#2563eb"
+textColor = "#111827"
+secondaryBackgroundColor = "#f5f6f8"
