@@ -267,6 +267,7 @@ def test_evidence_shows_no_leaving_date_or_status_change_from_after_the_replay_d
     lead_ix = pd.DataFrame({
         "lead_id": ["L1", "L2"], "first_name": "Ana", "last_name": "Ruiz", "account_name": "Acme",
         "form_type": "newsletter", "assigned_to": "AD-1", "territory_moved_on": pd.NaT,
+        "created_at": [_utc("2026-08-25 08:00"), _utc("2026-08-25 09:00")],
         "status_moved_by": ["ad", "ae"], "status_moved_at": [_utc("2026-09-02"), _utc("2026-09-20")],
     }).set_index("lead_id")
     pkg = {"team": pd.DataFrame({"user_id": ["AD-1"], "name": ["Lena Ortiz"], "end_date": [_utc("2026-09-15")]})}
@@ -280,6 +281,34 @@ def test_evidence_shows_no_leaving_date_or_status_change_from_after_the_replay_d
     assert seen("routing_stale", "routing_stale", OCT_8)["routed to"] == {"Lena Ortiz (AD-1)": "2 leads, left 2026-09-15"}
     assert seen("ignored", "ignored:newsletter:0", sep_10)["status changes by sellers"] == 1
     assert seen("ignored", "ignored:newsletter:0", OCT_8)["status changes by sellers"] == 2
+
+
+def test_ignored_evidence_says_when_the_first_unworked_lead_came_in():
+    """An ignored run's dates are deadlines. Claude read the first one, Jul 8, as the day the first lead came in, Jul 1."""
+    created = [_utc("2026-07-01 10:59"), _utc("2026-07-02 09:00"), _utc("2026-07-10 12:00")]
+    deadlines = [_utc("2026-07-08 10:59"), _utc("2026-07-09 09:00"), _utc("2026-07-17 12:00")]
+    leads = pd.DataFrame({"lead_id": ["L1", "L2", "L3"], "first_name": "Ana", "last_name": "Ruiz",
+                          "account_name": "Acme", "form_type": "newsletter", "account_owner": "AE-1",
+                          "created_at": created, "status_moved_by": None,
+                          "status_moved_at": pd.to_datetime([None] * 3, utc=True)})
+    incidents = pd.DataFrame([{
+        "incident_id": "INC-ignored-newsletter-0", "key": "ignored:newsletter:0", "kind": "ignored",
+        "title": "Newsletter MQLs reach ADs but nobody works them", "opened_at": deadlines[1], "closed_at": None,
+        "severity": "medium", "members": ("L1", "L2", "L3"), "member_times": tuple(deadlines),
+    }])
+    findings = pd.DataFrame({"lead_id": [], "incident_key": [], "severity": [],
+                             "detect_at": pd.to_datetime([], utc=True)})
+    result = SimpleNamespace(incidents=incidents, findings=findings, leads=leads, pkg=None)
+    jul_12 = engine.end_of_day(date(2026, 7, 12))
+    evidence = engine.incidents_as_of(result, jul_12).iloc[0]["evidence"]
+    assert evidence["first unworked lead came in"] == "2026-07-01 10:59 UTC"
+    assert evidence["first missed deadline"] == "2026-07-08 10:59 UTC"
+    assert evidence["latest missed deadline"] == "2026-07-09 09:00 UTC"    # the Jul 17 one hadn't passed by Jul 12
+    assert "first affected lead" not in evidence and "latest affected lead" not in evidence
+    # Every other kind of incident keeps its evidence as it was.
+    other = engine.incident_evidence("customers_to_ads", "customers_to_ads", ["L1", "L2"], created[:2], None,
+                                     leads.set_index("lead_id"), jul_12)
+    assert list(other) == ["leads affected", "first lead", "first affected lead", "latest affected lead", "AEs never told"]
 
 
 def test_connection_check_tries_the_structured_call(tmp_path, monkeypatch):
