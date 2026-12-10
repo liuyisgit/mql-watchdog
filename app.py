@@ -6,7 +6,7 @@ Run with:  streamlit run app.py
 from __future__ import annotations
 
 import os
-from datetime import date, datetime, time, timezone
+from datetime import date
 from pathlib import Path
 
 import altair as alt
@@ -28,7 +28,7 @@ st.set_page_config(page_title="MQL Watchdog", layout="wide")
 STATE_COLORS = {"blocked": "red", "missed": "orange", "at risk": "orange", "waiting": "blue",
                 "contacted late": "gray", "worked": "green", "duplicate": "gray"}
 MODE_LABELS = {"auto": "Fixed automatically", "approval": "Needs a yes", "escalate": "Sent to a person"}
-FIRST_DAY, LAST_DAY = date(2026, 4, 1), date(2026, 10, 8)
+FIRST_DAY, LAST_DAY = date(2026, 4, 1), engine.PULL_DATE
 
 
 # --- Helpers --------------------------------------------------------------------------------
@@ -39,10 +39,6 @@ def fmt(ts, with_time=True) -> str:
     ts = pd.Timestamp(ts)
     text = f"{ts:%b} {ts.day}"
     return f"{text}, {ts:%H:%M}" if with_time else text
-
-
-def end_of_day(d: date) -> pd.Timestamp:
-    return pd.Timestamp(datetime.combine(d, time(23, 59, 59)), tz="UTC")
 
 
 def plain(value) -> str:
@@ -105,9 +101,7 @@ st.sidebar.caption(f"{len(pkg['mql_events']):,} MQLs, {len(pkg['form_submissions
                    f"{len(pkg.tables)} files from `{Path(pkg.source).name or pkg.source}`")
 
 st.sidebar.subheader("Replay")
-moments = {"Choose a moment": None, "Pull date (Oct 8)": LAST_DAY}
-for row in result.incidents.itertuples(index=False):
-    moments[f"{fmt(row.opened_at, False)}: {row.title}"] = row.opened_at.date()
+moments = {"Choose a moment": None, **engine.jump_moments(result, LAST_DAY)}  # --warm-cache uses the same list
 if "as_of" not in st.session_state:
     # ?as_of=2026-08-18 in the URL opens the replay on that day, handy for bookmarking demo moments
     try:
@@ -124,7 +118,7 @@ def _jump():
 
 st.sidebar.selectbox("Jump to", list(moments), key="jump", on_change=_jump)
 as_of_day = st.sidebar.slider("As of the end of", FIRST_DAY, LAST_DAY, key="as_of", format="MMM D")
-AT = end_of_day(as_of_day)
+AT = engine.end_of_day(as_of_day)
 
 st.sidebar.subheader("AI")
 ai_ready = llm.available()
@@ -171,11 +165,15 @@ tab_inc, tab_queue, tab_replay, tab_metrics, tab_audit, tab_rules = st.tabs(
 
 # --- Incidents ------------------------------------------------------------------------------------------
 
-def explanation_for(inc: dict) -> dict:
-    stored = llm.cached("explain", inc["incident_id"])
-    if stored:
-        return stored["answer"]
-    return llm.rules_explanation(inc, pkg["marketing_ops_changelog"])
+def explanation_for(inc: dict) -> tuple[dict, bool]:
+    """Claude's answer if Claude was asked about exactly the evidence on screen, otherwise the rules answer.
+
+    The second value says whether it's Claude's. Answers are cached by prompt fingerprint, so an answer
+    given for another replay date's evidence never shows here.
+    """
+    changelog = pkg["marketing_ops_changelog"]
+    stored = llm.cached_explanation(inc, changelog, AT)
+    return (stored, True) if stored else (llm.rules_explanation(inc, changelog), False)
 
 
 with tab_inc:
@@ -204,16 +202,16 @@ with tab_inc:
                         parts = [engine.describe(c, m, n) for (c, m), n in done.groupby(["check", "mode"]).size().items()]
                         st.markdown("**What the agent did so far:** " + "; ".join(parts) + ".")
                 with right:
-                    ans = explanation_for(inc)
+                    ans, from_claude = explanation_for(inc)
                     st.markdown("**Likely cause**")
                     st.write(ans["likely_cause"])
                     st.caption(f"Source: {ans.get('source', 'rules')}  ·  confidence: {ans.get('confidence', '')}  ·  "
                                f"changelog entry: {ans.get('changelog_date', 'none')}")
                     st.write(ans.get("reasoning", ""))
                     st.markdown(f"**Check next:** {ans.get('check_next', '')}")
-                    if use_ai and st.button("Ask Claude", key=f"ask-{inc['incident_id']}"):
+                    if use_ai and not from_claude and st.button("Ask Claude", key=f"ask-{inc['incident_id']}"):
                         with st.spinner("Asking Claude..."):
-                            llm.explain_incident(inc, pkg["marketing_ops_changelog"], use_ai=True)
+                            llm.explain_incident(inc, pkg["marketing_ops_changelog"], AT, use_ai=True)
                         st.rerun()
                     last = audit.latest_for(inc["incident_id"])
                     if last:

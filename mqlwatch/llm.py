@@ -143,7 +143,10 @@ def read_call_log() -> pd.DataFrame:
 
 
 def cached(task: str, item: str) -> dict | None:
-    """The last AI answer stored for this item, if any."""
+    """The last AI answer stored for this item, if any. Used for seller notes.
+
+    Incident explanations go through cached_explanation, which also checks the evidence.
+    """
     return _load_cache().get(f"{task}:{item}")
 
 
@@ -210,6 +213,13 @@ def changelog_lines(changelog: pd.DataFrame) -> str:
     return "\n".join(f"{r.date:%Y-%m-%d} | {r.owner} | {r.change}" for r in changelog.itertuples(index=False))
 
 
+def changelog_as_of(changelog: pd.DataFrame, as_of) -> pd.DataFrame:
+    """Entries dated on or before the replay day, so a replay can't cite a change that hadn't happened yet."""
+    ts = pd.Timestamp(as_of)
+    day = (ts.tz_convert("UTC") if ts.tzinfo is not None else ts).date()
+    return changelog[pd.to_datetime(changelog["date"], utc=True).dt.date <= day]
+
+
 def rules_explanation(incident: dict, changelog: pd.DataFrame) -> dict:
     """No-AI answer: the closest changelog entry before the incident that mentions a related word."""
     kind = incident["kind"]
@@ -248,27 +258,43 @@ def rules_explanation(incident: dict, changelog: pd.DataFrame) -> dict:
     }
 
 
-def explain_incident(incident: dict, changelog: pd.DataFrame, use_ai: bool = True, client=None) -> dict:
-    """Likely cause of an incident. Claude if available, otherwise the rules answer."""
-    fallback = rules_explanation(incident, changelog)
-    if not use_ai or not (available() or client):
-        return fallback
+def explain_prompt(incident: dict, changelog: pd.DataFrame, as_of) -> str:
+    """What Claude is asked: the incident with the evidence shown on the replay date, and the changelog up to that day."""
     evidence = json.dumps(incident.get("evidence", {}), default=str, indent=1)
-    prompt = (
+    entries = changelog_lines(changelog_as_of(changelog, as_of)) or "(no entries yet)"
+    return (
         "<data>\n"
         f"Incident: {incident['title']}\n"
         f"First seen: {incident['opened_at']:%Y-%m-%d %H:%M} UTC\n"
         f"Evidence:\n{evidence}\n\n"
-        f"Changelog (date | owner | change):\n{changelog_lines(changelog)}\n"
+        f"Changelog (date | owner | change):\n{entries}\n"
         "</data>\n\n"
         "Which changelog entry, if any, most likely caused this incident? "
         "Answer by calling the record_explanation tool. Don't answer in plain text."
     )
+
+
+def _explain_key(incident: dict, prompt: str) -> str:
+    """One cache entry per incident and prompt fingerprint, so each replay date keeps its own answer."""
+    return f"explain:{incident['incident_id']}:{_key(model_name(), prompt)}"
+
+
+def cached_explanation(incident: dict, changelog: pd.DataFrame, as_of) -> dict | None:
+    """Claude's answer for exactly this evidence and changelog, if Claude was asked before. Never calls the model."""
+    stored = _load_cache().get(_explain_key(incident, explain_prompt(incident, changelog, as_of)))
+    return stored["answer"] if stored else None
+
+
+def explain_incident(incident: dict, changelog: pd.DataFrame, as_of, use_ai: bool = True, client=None) -> dict:
+    """Likely cause of an incident on the replay date `as_of`. Claude if available, otherwise the rules answer."""
+    fallback = rules_explanation(incident, changelog)
+    if not use_ai or not (available() or client):
+        return fallback
+    prompt = explain_prompt(incident, changelog, as_of)
     item = incident["incident_id"]
-    cache_key = f"explain:{item}"
-    digest = _key(model_name(), prompt)
+    cache_key = _explain_key(incident, prompt)
     cache = _load_cache()
-    if cache.get(cache_key, {}).get("digest") == digest:
+    if cache_key in cache:
         return cache[cache_key]["answer"]
     try:
         output = _call("explain_incident", item, prompt=prompt, tool=EXPLAIN_TOOL, max_tokens=3000, client=client)
@@ -276,7 +302,7 @@ def explain_incident(incident: dict, changelog: pd.DataFrame, use_ai: bool = Tru
         return {**fallback, "source": f"rules (the AI call failed: {type(exc).__name__})"}
     answer = {k: str(output.get(k, "")) for k in EXPLAIN_TOOL["input_schema"]["required"]}
     answer["source"] = f"Claude ({model_name()})"
-    cache[cache_key] = {"digest": digest, "answer": answer, "at": _now()}
+    cache[cache_key] = {"answer": answer, "at": _now(), "as_of": f"{pd.Timestamp(as_of):%Y-%m-%d}"}
     _save_cache(cache)
     return answer
 

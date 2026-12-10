@@ -3,7 +3,7 @@
     python run_agent.py --as-of 2026-08-18          what the agent saw and did that day
     python run_agent.py --as-of 2026-09-30 --days 30
     python run_agent.py --check-ai                  confirm the API key and model work
-    python run_agent.py --warm-cache                ask Claude about every incident once, before a demo
+    python run_agent.py --warm-cache                before a demo, ask Claude about every incident on each Jump to date
     python run_agent.py --out actions.jsonl         write the actions to a file
 
 In production this would run every 15 minutes against the CRM and Slack APIs, in
@@ -15,7 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import date, datetime, time
+from datetime import date
 
 import pandas as pd
 
@@ -25,24 +25,53 @@ try:  # read ANTHROPIC_API_KEY and friends from a .env file if there is one
 except ImportError:
     pass
 
-from mqlwatch import engine, llm
+from mqlwatch import audit, engine, llm
 from mqlwatch.data import load_folder
 
 MODE = {"auto": "fixed", "approval": "needs a yes", "escalate": "sent to a person"}
 
 
-def end_of_day(text: str) -> pd.Timestamp:
-    d = date.fromisoformat(text)
-    return pd.Timestamp(datetime.combine(d, time(23, 59, 59)), tz="UTC")
+def warm_cache(result: engine.Result, changelog: pd.DataFrame) -> int:
+    """Ask Claude about every incident the app shows on each Jump to date, with that date's evidence.
+
+    Answers are cached by prompt fingerprint, which is what the app looks up. Returns the number of failed calls.
+    """
+    expected = audit.expected_keys()
+    days = sorted(set(engine.jump_moments(result).values()))
+    print(f"\nAsking Claude about each incident on the {len(days)} Jump to dates, at the end of each day UTC:")
+    asked = reused = failed = 0
+    for d in days:
+        at = engine.end_of_day(d)
+        shown = engine.incidents_as_of(result, at, expected)
+        n = len(shown)
+        print(f"\n{d:%b} {d.day}, as of {at:%H:%M} UTC: {n} incident{'' if n == 1 else 's'}", flush=True)
+        for inc in shown.to_dict("records"):
+            ans = llm.cached_explanation(inc, changelog, at)
+            if ans:
+                reused += 1
+                note = " (cached)"
+            else:
+                ans = llm.explain_incident(inc, changelog, at, use_ai=True)
+                asked += 1
+                if not ans["source"].startswith("Claude"):
+                    failed += 1
+                note = ""
+            print(f"  {inc['title']} ({inc['leads_so_far']} leads)\n"
+                  f"    {ans['source']}{note}: {ans['likely_cause']} "
+                  f"[{ans['confidence']}, changelog entry: {ans['changelog_date']}]", flush=True)
+    print(f"\n{asked} questions sent to Claude ({failed} failed). "
+          f"{reused} answers were already cached for the same evidence.")
+    return failed
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data", default="data", help="folder with the data package CSVs")
-    parser.add_argument("--as-of", default="2026-10-08", help="YYYY-MM-DD, end of day UTC")
+    parser.add_argument("--as-of", default=engine.PULL_DATE.isoformat(), help="YYYY-MM-DD, end of day UTC")
     parser.add_argument("--days", type=int, default=1, help="report actions from this many days before --as-of")
     parser.add_argument("--check-ai", action="store_true", help="make one tiny call to check the key and model")
-    parser.add_argument("--warm-cache", action="store_true", help="ask Claude about every incident and cache it")
+    parser.add_argument("--warm-cache", action="store_true",
+                        help="ask Claude about every incident on each Jump to date and cache the answers")
     parser.add_argument("--out", help="write the actions in the window to this JSONL file")
     args = parser.parse_args()
 
@@ -64,7 +93,7 @@ def main() -> int:
         print("The data package didn't load:\n  " + "\n  ".join(pkg.problems))
         return 1
     result = engine.run(pkg)
-    at = end_of_day(args.as_of)
+    at = engine.end_of_day(date.fromisoformat(args.as_of))
     since = at - pd.Timedelta(days=args.days)
 
     incidents = engine.incidents_as_of(result, at)
@@ -90,11 +119,8 @@ def main() -> int:
         if not llm.available():
             print("\nNo ANTHROPIC_API_KEY, so there's nothing to warm.")
             return 1
-        print("\nAsking Claude about each incident:")
-        changelog = pkg["marketing_ops_changelog"]
-        for inc in result.incidents.to_dict("records"):
-            ans = llm.explain_incident(inc, changelog, use_ai=True)
-            print(f"  {inc['title']}\n    {ans['source']}: {ans['likely_cause']} [{ans['confidence']}]")
+        if warm_cache(result, pkg["marketing_ops_changelog"]):
+            return 1
     return 0
 
 

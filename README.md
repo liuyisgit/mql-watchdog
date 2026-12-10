@@ -49,8 +49,10 @@ To turn on the AI explanations, copy `.env.example` to `.env` and paste your Ant
 
 ```bash
 python run_agent.py --check-ai
-python run_agent.py --warm-cache     # optional: ask Claude about every incident once, before a demo
+python run_agent.py --warm-cache     # optional: before a demo, ask Claude about every incident on each Jump to date
 ```
+
+`--warm-cache` replays each date in the sidebar's **Jump to** list at the end of the day UTC. On each date it asks Claude about every incident the app shows, with the evidence on screen and only the changelog entries logged by then. On this data package that's 49 questions. Each answer is cached under a fingerprint of its prompt, so an incident panel only shows Claude's answer for the evidence on screen. When there isn't one, as on most days you pick with the slider, the panel shows the rules answer and an **Ask Claude** button.
 
 Everything works without a key. The explanations then come from a rules-based match against the changelog.
 
