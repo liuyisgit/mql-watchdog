@@ -54,7 +54,7 @@ python run_agent.py --warm-cache     # optional: ask Claude about every incident
 
 Everything works without a key. The explanations then come from a rules-based match against the changelog.
 
-An API key comes from the Claude Console and is billed separately from a Claude plan. Max and Ultra plans include monthly API credits. One Ask Claude click costs about a cent on Claude Sonnet 5.5, so a demo with rehearsals costs well under a dollar.
+An API key comes from the Claude Console and is billed separately from a Claude plan. Max and Ultra plans include [monthly API credits](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans). One Ask Claude click costs about a cent on Claude Sonnet 5.5, so a demo with rehearsals costs well under a dollar.
 
 ## Moments worth showing
 
