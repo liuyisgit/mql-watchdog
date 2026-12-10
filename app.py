@@ -358,27 +358,30 @@ with tab_replay:
     st.caption("Use Jump to in the sidebar to land on the day each break started.")
 
     st.markdown("#### When the agent would have caught each break")
-    if result.incidents.empty:
-        st.write("No incidents in this package.")
+    if incidents.empty:
+        st.write("The agent hasn't opened an incident by this date.")
     else:
         rows = []
-        for inc in result.incidents.to_dict("records"):
-            times = list(inc["member_times"])
+        for inc in incidents.to_dict("records"):
+            times = [t for t in inc["member_times"] if t <= AT]
             rows.append({
                 "Incident": inc["title"],
                 "Agent opens it (UTC)": fmt(inc["opened_at"]),
-                "Leads in the package": len(times),
-                "Leads it handles after that": sum(1 for t in times if t > inc["opened_at"]),
-                "Visible on this date": "yes" if inc["opened_at"] <= AT else "not yet",
+                "Leads so far": len(times),
+                "Leads since it opened": sum(1 for t in times if t > inc["opened_at"]),
             })
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-        st.caption("Without the agent, none of these were noticed until the data was pulled on Oct 8.")
+        st.caption(f"Incidents the agent had opened by {fmt(AT, False)}, with their leads up to then. "
+                   "Without the agent, none of these were noticed until the data was pulled on Oct 8.")
 
 
 
 # --- Metrics ------------------------------------------------------------------------------------------------
 
 with tab_metrics:
+    first_lead, last_lead = result.leads["created_at"].min(), result.leads["created_at"].max()
+    st.caption(f"This tab looks back at the whole period, {fmt(first_lead, False)} to {fmt(last_lead, False)}. "
+               "It doesn't move with the replay date.")
     st.markdown("#### Leads reaching an owner fell; the ADs' worked rate didn't")
     reach = metrics.reach_by_month(result.leads)
     long = reach.melt(id_vars=["month"], value_vars=["reach_pct", "worked_pct"], var_name="series", value_name="pct")
@@ -400,7 +403,7 @@ with tab_metrics:
     rule = alt.Chart(rules_df).mark_rule(strokeDash=[4, 4], color="#9ca3af").encode(
         x="when:T", tooltip=["label:N", alt.Tooltip("when:T", format="%b %d")])
     st.altair_chart((lines + rule).properties(height=320), width="stretch")
-    st.caption("Whole package. Dashed lines mark when the agent opens each incident. "
+    st.caption("Dashed lines mark when the agent opens each incident. "
                "Badge scans and personal-email fills held for review are left out.")
 
     weekly = metrics.weekly(result.leads, pkg)
@@ -446,6 +449,8 @@ with tab_audit:
     st.download_button("Download actions as CSV", log.to_csv(index=False).encode("utf-8"),
                        file_name="watchdog_actions.csv", mime="text/csv")
     st.markdown("#### Decisions: where a person agreed with or overruled the agent")
+    st.caption("Decisions and AI calls are logged in real time and aren't part of the replay. "
+               "They show everything so far, whatever the replay date.")
     decisions = audit.load()
     if decisions.empty:
         st.caption("None yet. Decisions you save on incidents and leads show up here.")
@@ -468,15 +473,18 @@ with tab_rules:
     st.markdown(
         "Every action below comes from plain rules in `mqlwatch/config.py`. Claude only suggests the likely "
         "cause of an incident and writes the note a seller reads, and a person can overrule either.")
-    forms = pkg["form_submissions"].groupby(["form_id", "form_name", "page"]).size().reset_index(name="fills")
+    fills = pkg["form_submissions"][pkg["form_submissions"]["timestamp"] <= AT]
+    mqls = pkg["mql_events"][pkg["mql_events"]["mql_timestamp"] <= AT]
+    forms = fills.groupby(["form_id", "form_name", "page"]).size().reset_index(name="fills")
     forms["type"] = [cfg.FORM_TYPE_LABELS.get(engine.form_type(n, p), "Not qualifying")
                      for n, p in zip(forms["form_name"], forms["page"])]
-    forms["creates MQLs today"] = forms["form_id"].isin(set(pkg["mql_events"]["trigger_form_id"].dropna())).map(
+    forms["creates MQLs today"] = forms["form_id"].isin(set(mqls["trigger_form_id"].dropna())).map(
         {True: "yes", False: "no"})
     st.markdown("**Qualifying forms are matched by name and page, not ID.** That's why the rebuilt forms are caught.")
     forms = forms.rename(columns={"form_id": "Form ID", "form_name": "Name", "page": "Page", "fills": "Fills",
                                   "type": "Type", "creates MQLs today": "Creates MQLs today"})
     st.dataframe(forms, hide_index=True, width="stretch")
+    st.caption(f"Forms filled in up to {fmt(AT, False)}, the replay date.")
     st.markdown(f"""
 **Response windows.** Demo and partner requests: {int(cfg.HAND_RAISER_WINDOW.total_seconds() // 3600)} hours.
 Everything else: {cfg.DEFAULT_WINDOW_BUSINESS_DAYS} business days. Owners are nudged when

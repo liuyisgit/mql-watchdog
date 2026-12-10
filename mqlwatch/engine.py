@@ -676,9 +676,10 @@ def incident_evidence(kind: str, key: str, lead_ids, times, pkg: Package, lead_i
     elif kind == "routing_stale":
         team = pkg["team"].set_index("user_id")
         owners = members["assigned_to"].value_counts().to_dict()
+        ends = team["end_date"].where(team["end_date"] <= at)  # only leaving dates that had passed by then
         evidence.update({
-            "routed to": {f"{team.at[u, 'name']} ({u})": (f"{n} leads, left {team.at[u, 'end_date']:%Y-%m-%d}"
-                          if pd.notna(team.at[u, "end_date"]) else f"{n} leads") for u, n in owners.items()},
+            "routed to": {f"{team.at[u, 'name']} ({u})": (f"{n} leads, left {ends[u]:%Y-%m-%d}"
+                          if pd.notna(ends[u]) else f"{n} leads") for u, n in owners.items()},
             "territory moves effective": sorted({str(t.date()) for t in members["territory_moved_on"].dropna()}),
             "account records already show the new AD": "yes",
         })
@@ -700,9 +701,15 @@ def incident_evidence(kind: str, key: str, lead_ids, times, pkg: Package, lead_i
             "form type": cfg.FORM_TYPE_LABELS.get(first["form_type"], first["form_type"]),
             "alerted MQLs in a row with no seller contact": len(lead_ids),
             "alerts delivered": "all",
-            "status changes by sellers": int(members["status_moved_by"].isin(["ad", "ae"]).sum()),
+            "status changes by sellers": int((members["status_moved_by"].isin(["ad", "ae"])
+                                              & (members["status_moved_at"] <= at)).sum()),
         })
     return evidence
+
+
+def worst_severity(severities) -> str:
+    """The most serious of these: high, then medium, then low."""
+    return min(severities, key=lambda s: SEVERITY_RANK.get(s, 9))
 
 
 def build_incidents(findings: pd.DataFrame, leads: pd.DataFrame, pkg: Package) -> pd.DataFrame:
@@ -726,7 +733,7 @@ def build_incidents(findings: pd.DataFrame, leads: pd.DataFrame, pkg: Package) -
         grp = grp.sort_values("detect_at").drop_duplicates("lead_id")
         kind = key.split(":", 1)[0]
         opened = grp["detect_at"].min()
-        severity = min(grp["severity"], key=lambda s: SEVERITY_RANK.get(s, 9))
+        severity = worst_severity(grp["severity"])
         title = None
         if kind == "unassigned":
             grp = grp[lead_ix.loc[grp["lead_id"], "source"].values == "form"]
@@ -804,11 +811,17 @@ def jump_moments(result: Result, pull_date: date = PULL_DATE) -> dict[str, date]
 
 
 def incidents_as_of(result: Result, at: pd.Timestamp, suppressed: set | None = None) -> pd.DataFrame:
-    """Incidents the agent would have opened by `at`, with counts as of then."""
+    """Incidents the agent would have opened by `at`, with counts and severity as of then."""
     inc = result.incidents
     if inc.empty:
         return inc
     inc = inc[inc["opened_at"] <= at].copy()
+    # The worst severity among the findings detected by then, each lead's first one, as build_incidents counts them.
+    # Incidents with no findings of their own (ignored runs) keep theirs.
+    seen = result.findings[result.findings["incident_key"].notna() & (result.findings["detect_at"] <= at)]
+    firsts = seen.sort_values("detect_at").drop_duplicates(["incident_key", "lead_id"])
+    worst = firsts.groupby("incident_key")["severity"].agg(worst_severity)
+    inc["severity"] = [worst.get(k, s) for k, s in zip(inc["key"], inc["severity"])]
     inc["leads_so_far"] = [sum(1 for t in times if t <= at) for times in inc["member_times"]]
     inc["last_seen"] = [max((t for t in times if t <= at), default=None) for times in inc["member_times"]]
     lead_ix = result.leads.set_index("lead_id")
@@ -838,6 +851,8 @@ def queue_as_of(result: Result, at: pd.Timestamp, days: int = 14) -> pd.DataFram
     recent["problem"] = recent["lead_id"].map(first_block["title"])
     recent["agent_action"] = recent["lead_id"].map(first_block["action"])
     recent["action_mode"] = recent["lead_id"].map(first_block["action_mode"])
+    # An empty lookup gives number columns, and pandas 3 won't put text in them (Apr 1 to 9 crashed)
+    recent = recent.astype({"problem": object, "agent_action": object, "action_mode": object})
     no_block = recent["problem"].isna()
     recent.loc[no_block, "problem"] = recent.loc[no_block, "lead_id"].map(latest["title"])
     recent.loc[no_block, "agent_action"] = recent.loc[no_block, "lead_id"].map(latest["action"])
