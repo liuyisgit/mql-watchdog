@@ -62,6 +62,12 @@ def person(row) -> str:
     return f"{first} {last}".strip() or row.get("contact_id", "")
 
 
+def empty_state(title: str, hint: str) -> None:
+    """A plain message where a table or list would be, saying why it's empty and what to try."""
+    st.markdown(f'<div class="mw-empty"><p class="mw-empty-title">{title}</p><p>{hint}</p></div>',
+                   unsafe_allow_html=True)
+
+
 def company(row) -> str:
     name = row.get("account_name")
     return name if isinstance(name, str) else "Not in the CRM"
@@ -94,7 +100,7 @@ if source == "Folder":
 else:
     upload = st.sidebar.file_uploader("Data package zip", type=["zip"])
     if upload is None:
-        st.info("Upload the data package zip in the sidebar to start.")
+        empty_state("No data loaded yet", "Upload the data package zip in the sidebar to start.")
         st.stop()
     zip_bytes = upload.getvalue()
     key = f"zip:{upload.name}:{len(zip_bytes)}"
@@ -158,13 +164,13 @@ reported = due["report_worked"].mean() * 100 if len(due) else 0
 
 k1, k2, k3, k4 = st.columns(4)
 k1.metric("Open incidents", len(open_inc), f"{len(new_week)} new this week" if len(new_week) else None,
-          delta_color="inverse", border=True, height="stretch")
-k2.metric("Leads blocked, last 14 days", len(blocked), border=True, height="stretch",
+          delta_color="inverse", height="stretch")
+k2.metric("Leads blocked, last 14 days", len(blocked), height="stretch",
           help="Stuck before reaching a seller: no MQL, no owner, wrong owner or no alert.")
-k3.metric("High-intent leads needing action", len(urgent), border=True, height="stretch",
+k3.metric("High-intent leads needing action", len(urgent), height="stretch",
           help="Demo, contact and partner requests from the last 14 days that are blocked, at risk or missed.")
 k4.metric("Worked in time, last 4 weeks", f"{real:.0f}%", f"report says {reported:.0f}%", delta_color="off",
-          delta_arrow="off", border=True, height="stretch",
+          delta_arrow="off", height="stretch",
           help="Seller call, email or meeting inside the window. The weekly report counts status changes.")
 
 tab_inc, tab_queue, tab_replay, tab_metrics, tab_audit, tab_rules = st.tabs(
@@ -186,7 +192,9 @@ def explanation_for(inc: dict) -> tuple[dict, bool]:
 
 with tab_inc:
     if incidents.empty:
-        st.success("No incidents yet at this point in the replay.")
+        empty_state("No incidents yet on this date",
+                    "Nothing had broken badly enough to open one. Move the replay date forward, "
+                    "or use Jump to in the sidebar to land on the day each break started.")
     else:
         order = incidents.assign(_o=incidents["status"].map({"open": 0}).fillna(1))
         order = order.sort_values(["_o", "opened_at"], ascending=[True, False])
@@ -223,8 +231,9 @@ with tab_inc:
                         st.rerun()
                     last = audit.latest_for(inc["incident_id"])
                     if last:
-                        st.info(f"Decision: {last['decision']} ({last['by']}, {last['at'][:16].replace('T', ' ')})"
-                                + (f"\n\nReason: {last['reason']}" if last["reason"] else ""))
+                        st.markdown(f"**Decision:** {last['decision']} ({last['by']}, "
+                                    f"{last['at'][:16].replace('T', ' ')})"
+                                    + (f"  \n**Reason:** {last['reason']}" if last["reason"] else ""))
                     with st.form(key=f"decide-{inc['incident_id']}", border=False):
                         choice = st.radio("Your call", [audit.AGREE, audit.OVERRULE_CAUSE, audit.OVERRULE_EXPECTED],
                                           key=f"choice-{inc['incident_id']}")
@@ -264,17 +273,22 @@ with tab_queue:
         "How": view["action_mode"].map(MODE_LABELS).fillna(""),
         "Deadline": view["deadline"].map(fmt),
     })
-    st.caption(f"{len(table)} leads. Hand-raisers first, then by deadline. Times are UTC.")
-    st.dataframe(table, hide_index=True, width="stretch", height=380, column_config={
-        "Lead": st.column_config.TextColumn(width="small"),
-        "Created": st.column_config.TextColumn(width="medium"),
-        "Form": st.column_config.TextColumn(width="medium"),
-        "State": st.column_config.TextColumn(width="small"),
-        "Problem": st.column_config.TextColumn(width="medium"),
-        "What the agent does": st.column_config.TextColumn(width="large"),
-        "How": st.column_config.TextColumn(width="medium"),
-        "Deadline": st.column_config.TextColumn(width="medium"),
-    })
+    if table.empty:
+        empty_state("No leads match these filters",
+                    f"Nothing in the last {days} days is in the states you picked. "
+                    "Add a state under Show, clear Form type, or pick more days.")
+    else:
+        st.caption(f"{len(table)} leads. Hand-raisers first, then by deadline. Times are UTC.")
+        st.dataframe(table, hide_index=True, width="stretch", height=380, column_config={
+            "Lead": st.column_config.TextColumn(width="small"),
+            "Created": st.column_config.TextColumn(width="medium"),
+            "Form": st.column_config.TextColumn(width="medium"),
+            "State": st.column_config.TextColumn(width="small"),
+            "Problem": st.column_config.TextColumn(width="medium"),
+            "What the agent does": st.column_config.TextColumn(width="large"),
+            "How": st.column_config.TextColumn(width="medium"),
+            "Deadline": st.column_config.TextColumn(width="medium"),
+        })
 
     if len(view):
         options = list(view["lead_id"])
@@ -337,7 +351,7 @@ with tab_queue:
                 st.markdown(f"**Waiting for a yes:** {f['action']}")
                 last = audit.latest_for(f["finding_id"])
                 if last:
-                    st.info(f"Decision: {last['decision']}" + (f". {last['reason']}" if last["reason"] else ""))
+                    st.markdown(f"**Decision:** {last['decision']}" + (f". {last['reason']}" if last["reason"] else ""))
                 with st.form(key=f"approve-{f['finding_id']}", border=False):
                     choice = st.radio("Your call", [audit.APPROVE, audit.REJECT], horizontal=True)
                     reason = st.text_input("Why", placeholder="Required when you overrule")
@@ -454,7 +468,11 @@ with tab_audit:
     log = actions[actions["mode"].map(MODE_LABELS).isin(modes)].sort_values("at", ascending=False)
     shown = pd.DataFrame({"When (UTC)": log["at"].map(fmt), "Lead": log["lead_id"].fillna(""),
                           "Action": log["action"], "How": log["mode"].map(MODE_LABELS), "Status": log["status"]})
-    st.dataframe(shown, hide_index=True, width="stretch", height=320)
+    if shown.empty:
+        empty_state("No agent actions to show",
+                    "The agent hadn't acted by this date, or every kind is filtered out under How.")
+    else:
+        st.dataframe(shown, hide_index=True, width="stretch", height=320)
     st.download_button("Download actions as CSV", log.to_csv(index=False).encode("utf-8"),
                        file_name="watchdog_actions.csv", mime="text/csv")
     st.markdown("#### Decisions: where a person agreed with or overruled the agent")

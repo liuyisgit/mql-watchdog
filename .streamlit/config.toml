@@ -23,6 +23,8 @@ linkColor = "#0063E4"
 linkUnderline = false
 font = "Geist:https://fonts.googleapis.com/css2?family=Geist:wght@300..700&display=swap"
 headingFont = "Geist:https://fonts.googleapis.com/css2?family=Geist:wght@300..700&display=swap"
+# One size up from Streamlit's 16px so body text reads on a projector.
+baseFontSize = 17
 codeFont = "Geist Mono:https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400..600&display=swap"
 codeTextColor = "#00124D"
 codeBackgroundColor = "#F2EFEC"
