@@ -1,6 +1,4 @@
-/* MQL Watchdog in the TRM look. Colors and fonts live in .streamlit/config.toml; this file adds what the theme can't.
-   Spacing sticks to a 4px grid (mostly 8px steps). Text that people read stays dark: #30302F body, #4F4D4A for
-   secondary lines (8.6:1 on white), nothing lighter than #6E6C68 and nothing under 13px. */
+/* MQL Watchdog in the TRM look. Colors and fonts live in .streamlit/config.toml; this file adds what the theme can't. */
 
 /* Chrome: no colored stripe, a quiet header, a tighter top */
 [data-testid="stDecoration"] { display: none; }
@@ -12,31 +10,31 @@
 [data-testid="stMain"] h2, [data-testid="stMain"] h3, [data-testid="stMain"] h4 { color: #00124D; letter-spacing: -0.015em; }
 
 /* Eyebrow above the page title */
-.mw-eyebrow { display: flex; align-items: center; gap: 12px; margin-bottom: -8px; font-family: 'Geist Mono', monospace; font-size: 13px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: #0063E4; }
-.mw-pill { padding: 4px 12px; border: 1px solid #C9D6FB; border-radius: 999px; background: #EEF3FE; color: #00124D; }
+.mw-eyebrow { display: flex; align-items: center; gap: 12px; margin-bottom: -6px; font-family: 'Geist Mono', monospace; font-size: 12px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: #0063E4; }
+.mw-pill { padding: 3px 10px; border: 1px solid #C9D6FB; border-radius: 999px; background: #EEF3FE; color: #00124D; }
 
 /* Sidebar: the lockup and mono section labels */
 .mw-brand { display: flex; align-items: center; gap: 12px; margin-top: -12px; }
 /* The radar mark: TRM cyan rings, like the deck's cover. st.html drops inline SVG, so it's drawn here. */
 .mw-brand::before { content: ""; flex: none; width: 36px; height: 36px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Ccircle cx='18' cy='18' r='16.5' fill='none' stroke='%2312A4C4' stroke-opacity='.4' stroke-width='1.5'/%3E%3Ccircle cx='18' cy='18' r='10.5' fill='none' stroke='%2312A4C4' stroke-opacity='.7' stroke-width='1.5'/%3E%3Ccircle cx='18' cy='18' r='4.5' fill='%2312A4C4'/%3E%3C/svg%3E") center / contain no-repeat; }
 .mw-name { font-size: 20px; font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; color: #FFFFFF; }
-.mw-tag { margin-top: 4px; font-size: 14px; line-height: 1.4; color: #D3DAEC; }
-[data-testid="stSidebar"] [data-testid="stHeading"] h3 { padding-top: 16px; font-family: 'Geist Mono', monospace; font-size: 13px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: #12A4C4; }
-[data-testid="stSidebar"] [data-testid="stCaptionContainer"] { color: #D3DAEC; opacity: 1; }
+.mw-tag { margin-top: 3px; font-size: 13px; line-height: 1.35; color: #B9C3DE; }
+[data-testid="stSidebar"] [data-testid="stHeading"] h3 { padding-top: 0.75rem; font-family: 'Geist Mono', monospace; font-size: 12px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: #12A4C4; }
+/* Captions: Streamlit fades them to 60% opacity, which left them under WCAG's 4.5:1 contrast minimum
+   (3.8:1 on white, 4.3:1 on navy). Solid colors bring them to 8.4:1 in the main area and 10:1 in the sidebar. */
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] { color: #B9C3DE; opacity: 1; }
+[data-testid="stMain"] [data-testid="stCaptionContainer"], [data-testid="stMain"] [data-testid="stCaptionContainer"] p { color: #4F4D4A; opacity: 1; }
 
-/* Captions under titles and tables: darker and a touch bigger than Streamlit's faded grey */
-[data-testid="stMain"] [data-testid="stCaptionContainer"], [data-testid="stMain"] [data-testid="stCaptionContainer"] p { color: #4F4D4A; font-size: 15px; opacity: 1; }
-
-/* KPI strip: no card boxes, just a navy rule over each number. Labels wrap instead of cutting off, and keep
+/* KPI cards: a navy rule on top, light numerals. Labels wrap instead of cutting off, and keep
    two lines of room so the numbers line up across the row at any width. */
-[data-testid="stMetric"] { border-top: 4px solid #00124D; padding-top: 16px; }
-[data-testid="stMetricLabel"] { min-height: 40px; align-items: flex-start; }
+[data-testid="stMetric"] { border-top: 3px solid #00124D; border-radius: 4px; }
+[data-testid="stMetricLabel"] { min-height: 36px; align-items: flex-start; }
 [data-testid="stMetricLabel"] [data-testid="stMarkdownContainer"], [data-testid="stMetricLabel"] p { white-space: normal; overflow: visible; text-overflow: clip; }
-[data-testid="stMetricLabel"] p { font-size: 15px; font-weight: 500; line-height: 1.35; color: #4F4D4A; }
+[data-testid="stMetricLabel"] p { font-size: 13px; font-weight: 500; line-height: 1.35; color: #6E6C68; }
 [data-testid="stMetricValue"] { color: #00124D; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 
 /* Tabs: navy when active, quieter when not */
-[data-testid="stTab"] p { font-size: 16px; font-weight: 500; color: #4F4D4A; }
+[data-testid="stTab"] p { font-size: 15px; font-weight: 500; color: #6E6C68; }
 [data-testid="stTab"][aria-selected="true"] p { color: #00124D; }
 
 /* Incident panels */
@@ -44,15 +42,13 @@
 [data-testid="stExpander"] summary { background: #F7F5F4; }
 [data-testid="stExpander"] summary p { font-weight: 600; color: #00124D; }
 
-/* Static tables: no box of their own (they sit inside panels), just a header rule and row lines */
-[data-testid="stTable"] table, [data-testid="stTable"] > div { border: none; }
-[data-testid="stTable"] th, [data-testid="stTable"] td { border-left: none; border-right: none; border-top: none; border-bottom: 1px solid #E4E0DC; padding: 8px 16px 8px 0; }
-[data-testid="stTable"] th { background: transparent; color: #00124D; font-weight: 600; border-bottom: 2px solid #00124D; }
-
-/* Empty states: a plain message where the table would be */
-.mw-empty { padding: 24px 0; }
-.mw-empty p { margin: 0; color: #4F4D4A; }
-.mw-empty .mw-empty-title { margin-bottom: 4px; font-size: 1.125rem; font-weight: 600; color: #00124D; }
+/* Static tables get the same header as the data grids */
+[data-testid="stTable"] th { background: #F7F5F4; color: #00124D; font-weight: 500; }
 
 /* Numbers line up */
 [data-testid="stTable"] td, [data-testid="stCaptionContainer"], [data-testid="stMetricDelta"] { font-variant-numeric: tabular-nums; }
+
+/* Empty states: a plain message where the table would be, saying why it's empty and what to try */
+.mw-empty { padding: 24px 0; }
+.mw-empty p { margin: 0; color: #4F4D4A; }
+.mw-empty .mw-empty-title { margin-bottom: 4px; font-size: 1.125rem; font-weight: 600; color: #00124D; }

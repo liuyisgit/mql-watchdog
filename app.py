@@ -164,13 +164,13 @@ reported = due["report_worked"].mean() * 100 if len(due) else 0
 
 k1, k2, k3, k4 = st.columns(4)
 k1.metric("Open incidents", len(open_inc), f"{len(new_week)} new this week" if len(new_week) else None,
-          delta_color="inverse", height="stretch")
-k2.metric("Leads blocked, last 14 days", len(blocked), height="stretch",
+          delta_color="inverse", border=True, height="stretch")
+k2.metric("Leads blocked, last 14 days", len(blocked), border=True, height="stretch",
           help="Stuck before reaching a seller: no MQL, no owner, wrong owner or no alert.")
-k3.metric("High-intent leads needing action", len(urgent), height="stretch",
+k3.metric("High-intent leads needing action", len(urgent), border=True, height="stretch",
           help="Demo, contact and partner requests from the last 14 days that are blocked, at risk or missed.")
 k4.metric("Worked in time, last 4 weeks", f"{real:.0f}%", f"report says {reported:.0f}%", delta_color="off",
-          delta_arrow="off", height="stretch",
+          delta_arrow="off", border=True, height="stretch",
           help="Seller call, email or meeting inside the window. The weekly report counts status changes.")
 
 tab_inc, tab_queue, tab_replay, tab_metrics, tab_audit, tab_rules = st.tabs(
@@ -231,9 +231,8 @@ with tab_inc:
                         st.rerun()
                     last = audit.latest_for(inc["incident_id"])
                     if last:
-                        st.markdown(f"**Decision:** {last['decision']} ({last['by']}, "
-                                    f"{last['at'][:16].replace('T', ' ')})"
-                                    + (f"  \n**Reason:** {last['reason']}" if last["reason"] else ""))
+                        st.info(f"Decision: {last['decision']} ({last['by']}, {last['at'][:16].replace('T', ' ')})"
+                                + (f"\n\nReason: {last['reason']}" if last["reason"] else ""))
                     with st.form(key=f"decide-{inc['incident_id']}", border=False):
                         choice = st.radio("Your call", [audit.AGREE, audit.OVERRULE_CAUSE, audit.OVERRULE_EXPECTED],
                                           key=f"choice-{inc['incident_id']}")
@@ -351,7 +350,7 @@ with tab_queue:
                 st.markdown(f"**Waiting for a yes:** {f['action']}")
                 last = audit.latest_for(f["finding_id"])
                 if last:
-                    st.markdown(f"**Decision:** {last['decision']}" + (f". {last['reason']}" if last["reason"] else ""))
+                    st.info(f"Decision: {last['decision']}" + (f". {last['reason']}" if last["reason"] else ""))
                 with st.form(key=f"approve-{f['finding_id']}", border=False):
                     choice = st.radio("Your call", [audit.APPROVE, audit.REJECT], horizontal=True)
                     reason = st.text_input("Why", placeholder="Required when you overrule")
