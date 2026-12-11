@@ -37,13 +37,13 @@ py -3.13 -m venv .venv
 
 PowerShell often blocks `activate`, so on Windows run every command through `.venv\Scripts\python.exe`. For example: `.venv\Scripts\python.exe -m streamlit run app.py`.
 
-The data package is already in `data/`. To use a different copy, put its CSVs there (any subfolder works). Then:
+The case data package isn't in this repo. Put its CSVs in `data/` (any subfolder works), or skip that and load the zip from the sidebar once the app is open. Then:
 
 ```bash
 streamlit run app.py
 ```
 
-Then open http://localhost:8501 in your browser. You can also load the zip straight from the sidebar instead of using `data/`.
+Then open http://localhost:8501 in your browser.
 
 To turn on the AI explanations, copy `.env.example` to `.env` and paste your Anthropic API key into it. Then check the key works:
 
@@ -76,7 +76,7 @@ Use **Jump to** in the sidebar, or open these links directly:
 The rules live in `mqlwatch/config.py`. They're plain values a person can read and change.
 
 - **Qualifying forms are matched by name and page, not form ID.** That's why the rebuilt forms are caught.
-- **Response windows** come from the README: 24 hours for demo and partner requests, 5 business days for everything else. The owner is nudged halfway through.
+- **Response windows** come from the data package's README: 24 hours for demo and partner requests, 5 business days for everything else. The owner is nudged halfway through.
 - **Worked** means an AD or AE logged a call, email or meeting with the person inside the window. Tasks don't count.
 - **Routing when a lead has no owner** tries, in order: the AD on the account (with territory moves applied by date), the least-loaded AD in the account's region, the least-loaded AD in the region of the account's AE, the least-loaded AD in the region of the contact's country. Then it hands the lead to a person.
 
@@ -113,7 +113,7 @@ Every incident has an **Agree / Overrule** choice with a required reason, saved 
 python -m pytest -q
 ```
 
-The unit tests need no data. The package tests pin the numbers from the analysis, so a change that breaks them fails loudly:
+The unit tests need no data. The package tests are skipped unless the data is in `data/` (CI runs without it). They pin the numbers from the analysis, so a change that breaks them fails loudly:
 - 48 missed MQLs on the rebuilt forms
 - 61 failed EMEA alerts
 - 28 leads routed to ADs who left
@@ -145,18 +145,11 @@ After two weeks of agreeing with what it would have done:
 - **"Worked" depends on sellers logging activity.** A seller who calls and doesn't log it counts as not worked. The agent can't fix that, but it makes it visible.
 - **CRM text goes to the model.** Prompt injection is handled by keeping the model away from actions, wrapping data and logging every call.
 
-## Put it on GitHub and Railway
-
-```bash
-git init
-git add .
-git commit -m "MQL watchdog: rules engine, replay UI, tests"
-gh repo create mql-watchdog --private --source=. --push
-```
+## Hosting
 
 `.gitignore` keeps `.env`, the data and local state out of the repo. GitHub Actions runs the tests on every push (`.github/workflows/ci.yml`).
 
-For a link the panel can open:
+To host it:
 1. On Railway, create a project from the GitHub repo. The `Procfile` starts the app.
 2. Add `ANTHROPIC_API_KEY` as a variable.
 3. Upload the data zip from the sidebar once it's running.
