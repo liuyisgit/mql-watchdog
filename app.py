@@ -62,6 +62,12 @@ def person(row) -> str:
     return f"{first} {last}".strip() or row.get("contact_id", "")
 
 
+def empty_state(title: str, hint: str) -> None:
+    """A plain message where a table or list would be, saying why it's empty and what to try."""
+    st.markdown(f'<div class="mw-empty"><p class="mw-empty-title">{title}</p><p>{hint}</p></div>',
+                unsafe_allow_html=True)
+
+
 def company(row) -> str:
     name = row.get("account_name")
     return name if isinstance(name, str) else "Not in the CRM"
@@ -94,7 +100,7 @@ if source == "Folder":
 else:
     upload = st.sidebar.file_uploader("Data package zip", type=["zip"])
     if upload is None:
-        st.info("Upload the data package zip in the sidebar to start.")
+        empty_state("No data loaded yet", "Upload the data package zip in the sidebar to start.")
         st.stop()
     zip_bytes = upload.getvalue()
     key = f"zip:{upload.name}:{len(zip_bytes)}"
@@ -186,7 +192,9 @@ def explanation_for(inc: dict) -> tuple[dict, bool]:
 
 with tab_inc:
     if incidents.empty:
-        st.success("No incidents yet at this point in the replay.")
+        empty_state("No incidents yet on this date",
+                    "Nothing had broken badly enough to open one. Move the replay date forward, "
+                    "or use Jump to in the sidebar to land on the day each break started.")
     else:
         order = incidents.assign(_o=incidents["status"].map({"open": 0}).fillna(1))
         order = order.sort_values(["_o", "opened_at"], ascending=[True, False])
@@ -264,17 +272,22 @@ with tab_queue:
         "How": view["action_mode"].map(MODE_LABELS).fillna(""),
         "Deadline": view["deadline"].map(fmt),
     })
-    st.caption(f"{len(table)} leads. Hand-raisers first, then by deadline. Times are UTC.")
-    st.dataframe(table, hide_index=True, width="stretch", height=380, column_config={
-        "Lead": st.column_config.TextColumn(width="small"),
-        "Created": st.column_config.TextColumn(width="medium"),
-        "Form": st.column_config.TextColumn(width="medium"),
-        "State": st.column_config.TextColumn(width="small"),
-        "Problem": st.column_config.TextColumn(width="medium"),
-        "What the agent does": st.column_config.TextColumn(width="large"),
-        "How": st.column_config.TextColumn(width="medium"),
-        "Deadline": st.column_config.TextColumn(width="medium"),
-    })
+    if table.empty:
+        empty_state("No leads match these filters",
+                    f"Nothing in the last {days} days is in the states you picked. "
+                    "Add a state under Show, clear Form type, or pick more days.")
+    else:
+        st.caption(f"{len(table)} leads. Hand-raisers first, then by deadline. Times are UTC.")
+        st.dataframe(table, hide_index=True, width="stretch", height=380, column_config={
+            "Lead": st.column_config.TextColumn(width="small"),
+            "Created": st.column_config.TextColumn(width="medium"),
+            "Form": st.column_config.TextColumn(width="medium"),
+            "State": st.column_config.TextColumn(width="small"),
+            "Problem": st.column_config.TextColumn(width="medium"),
+            "What the agent does": st.column_config.TextColumn(width="large"),
+            "How": st.column_config.TextColumn(width="medium"),
+            "Deadline": st.column_config.TextColumn(width="medium"),
+        })
 
     if len(view):
         options = list(view["lead_id"])
@@ -454,7 +467,11 @@ with tab_audit:
     log = actions[actions["mode"].map(MODE_LABELS).isin(modes)].sort_values("at", ascending=False)
     shown = pd.DataFrame({"When (UTC)": log["at"].map(fmt), "Lead": log["lead_id"].fillna(""),
                           "Action": log["action"], "How": log["mode"].map(MODE_LABELS), "Status": log["status"]})
-    st.dataframe(shown, hide_index=True, width="stretch", height=320)
+    if shown.empty:
+        empty_state("No agent actions to show",
+                    "The agent hadn't acted by this date, or every kind is filtered out under How.")
+    else:
+        st.dataframe(shown, hide_index=True, width="stretch", height=320)
     st.download_button("Download actions as CSV", log.to_csv(index=False).encode("utf-8"),
                        file_name="watchdog_actions.csv", mime="text/csv")
     st.markdown("#### Decisions: where a person agreed with or overruled the agent")

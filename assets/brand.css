@@ -20,7 +20,10 @@
 .mw-name { font-size: 20px; font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; color: #FFFFFF; }
 .mw-tag { margin-top: 3px; font-size: 13px; line-height: 1.35; color: #B9C3DE; }
 [data-testid="stSidebar"] [data-testid="stHeading"] h3 { padding-top: 0.75rem; font-family: 'Geist Mono', monospace; font-size: 12px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: #12A4C4; }
-[data-testid="stSidebar"] [data-testid="stCaptionContainer"] { color: #B9C3DE; }
+/* Captions: Streamlit fades them to 60% opacity, which left them under WCAG's 4.5:1 contrast minimum
+   (3.8:1 on white, 4.3:1 on navy). Solid colors bring them to 8.4:1 in the main area and 10:1 in the sidebar. */
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] { color: #B9C3DE; opacity: 1; }
+[data-testid="stMain"] [data-testid="stCaptionContainer"], [data-testid="stMain"] [data-testid="stCaptionContainer"] p { color: #4F4D4A; opacity: 1; }
 
 /* KPI cards: a navy rule on top, light numerals. Labels wrap instead of cutting off, and keep
    two lines of room so the numbers line up across the row at any width. */
@@ -44,3 +47,8 @@
 
 /* Numbers line up */
 [data-testid="stTable"] td, [data-testid="stCaptionContainer"], [data-testid="stMetricDelta"] { font-variant-numeric: tabular-nums; }
+
+/* Empty states: a plain message where the table would be, saying why it's empty and what to try */
+.mw-empty { padding: 24px 0; }
+.mw-empty p { margin: 0; color: #4F4D4A; }
+.mw-empty .mw-empty-title { margin-bottom: 4px; font-size: 1.125rem; font-weight: 600; color: #00124D; }
